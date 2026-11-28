@@ -4,7 +4,7 @@
 
 ## 検証
 
-- CI はない。変更後は `npm run lint && npm test` をローカルで通す。
+- CI は GitHub Actions（PR / main push / `v*` タグ）。変更後はローカルでも `npm run lint && npm test` を通す。
 - 単体テストは `node --test --test-reporter=spec test/api.test.ts`。名前で絞るなら `--test-name-pattern` を足す。
 - テストは一時 `DATA_DIR` と空きポートで自前のサーバーを起動する。外部サービスや事前データは不要。
 

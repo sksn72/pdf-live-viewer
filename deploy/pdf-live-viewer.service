@@ -1,0 +1,17 @@
+[Unit]
+Description=PDF Live Viewer
+After=network.target
+
+[Service]
+# サービスを動かすユーザー。環境に合わせて変更する
+User=pdf-live-viewer
+WorkingDirectory=/srv/pdf-live-viewer/current
+Environment=PORT=8080
+# releases の外に置く。既定は WorkingDirectory/data なので必ず指定する
+Environment=DATA_DIR=/srv/pdf-live-viewer/data
+# Node.js 22.18 以降の絶対パス
+ExecStart=/usr/bin/node src/server.ts
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

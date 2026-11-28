@@ -39,6 +39,8 @@ src/db.ts       node:sqlite のスキーマとクエリ
 client/*.ts     ブラウザ側のソース（app=ルーティング、manage、view、viewer、sketch、export、sketch-model、sw=Service Worker）
 public/         配信物。index.html・style.css・manifest.webmanifest・アイコン＋生成された *.js（sw.js を含む）
 test/*.test.ts  node:test（API・DB・スケッチモデル）
+.github/workflows/ci.yml  CI（lint / test / build）
+deploy/         手動デプロイ（deploy.sh、systemd unit）
 ```
 
 `client/sketch-model.ts` はブラウザとサーバー（`validateStrokes`）の両方から import する。
@@ -58,6 +60,33 @@ npm run lint       # Biome + tsc --noEmit
 サーバーとテストは Node の型ストリップで `.ts` をそのまま実行する。ブラウザ側 `client/*.ts` だけ `tsc` で
 `.js` を生成し、`npm start` / `npm run dev` が自動でビルドする。`index.html` の import map で
 `pdfjs-dist` / `pdf-lib` を `/vendor/...` に解決している（実体は `node_modules` から配信）。
+
+## CI・デプロイ
+
+`.github/workflows/ci.yml` が PR、main push、`v*` タグで `npm run lint` / `npm test` / `npm run build` を実行する（Node 22）。
+main の branch protection で `test` を必須にすると、壊れた main を防げる。
+
+本番への自動デプロイはしない。本番機で CI が通ったコミットを checkout し、サービスユーザーで `deploy/deploy.sh` を実行する。
+
+```bash
+git fetch --tags
+git checkout <tag or sha>
+deploy/deploy.sh
+```
+
+スクリプトは `/srv/pdf-live-viewer` に新しいリリースを作り、サービスを止めて DB を `backups/` にコピーし、
+`current` を切り替えて起動する。`/api/health` が通らなければ前のリリースへ戻す。
+DB は自動では戻さない。migration 後に旧コードで読めない場合は `backups/<timestamp>` から手動で戻す。
+`backups/` は DB のみ。PDF 本体を含む定期バックアップは別途用意する。
+
+前提:
+
+- Node.js 22.18 以降。
+- `/srv/pdf-live-viewer` への書き込み権限。
+- `sudo systemctl stop/start/is-active pdf-live-viewer` の許可。
+- `deploy/pdf-live-viewer.service` を `/etc/systemd/system` に置き、`User` とパスを環境に合わせる。初回は `daemon-reload` と `enable` を実行し、`DATA_DIR` はリリースの外に置く。
+
+`APP_DIR` / `DATA_DIR` / `SERVICE` / `PORT` / `KEEP_RELEASES` で既定値を変更できる。
 
 ## 使い方
 
