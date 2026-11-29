@@ -16,8 +16,6 @@ export type Entry<T> = {
     items: T[];
     past: T[][];
     future: T[][];
-    strokes: T[];
-    undone: T[][];
 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -109,6 +107,7 @@ export function drawStrokeSegment(
     ctx.restore();
 }
 
+// 文字は手書きの消しゴム（destination-out）に消されないよう、全ストロークの後に描く
 export function renderAnnotations(
     ctx: CanvasRenderingContext2D,
     items: Annotation[],
@@ -116,28 +115,25 @@ export function renderAnnotations(
     pageH: number,
 ) {
     for (const it of items) {
-        if ((it as TextBox).t === "text") {
-            const box = it as TextBox;
-            const size = box.s * pageW;
-            ctx.save();
-            ctx.font = `${size}px sans-serif`;
-            ctx.fillStyle = box.c;
-            ctx.textAlign = "left";
-            ctx.textBaseline = "top";
-            const lines = box.text.split("\n");
-            lines.forEach((line, i) => {
-                ctx.fillText(
-                    line,
-                    box.x * pageW,
-                    box.y * pageH + i * size * 1.25,
-                );
-            });
-            ctx.restore();
-        } else {
-            const s = it as Stroke;
-            for (let i = 1; i < s.pts.length; i++)
-                drawStrokeSegment(ctx, s, i, pageW, pageH);
-        }
+        if ((it as TextBox).t === "text") continue;
+        const s = it as Stroke;
+        for (let i = 1; i < s.pts.length; i++)
+            drawStrokeSegment(ctx, s, i, pageW, pageH);
+    }
+    for (const it of items) {
+        if ((it as TextBox).t !== "text") continue;
+        const box = it as TextBox;
+        const size = box.s * pageW;
+        ctx.save();
+        ctx.font = `${size}px sans-serif`;
+        ctx.fillStyle = box.c;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        const lines = box.text.split("\n");
+        lines.forEach((line, i) => {
+            ctx.fillText(line, box.x * pageW, box.y * pageH + i * size * 1.25);
+        });
+        ctx.restore();
     }
 }
 
@@ -147,19 +143,14 @@ export function hitText(
     y: number,
     pageW: number,
     pageH: number,
-    ctx?: CanvasRenderingContext2D,
+    ctx: CanvasRenderingContext2D,
 ): boolean {
     const size = box.s * pageW;
     const lines = box.text.split("\n");
-    let width: number;
-    if (ctx) {
-        ctx.save();
-        ctx.font = `${size}px sans-serif`;
-        width = Math.max(0, ...lines.map((l) => ctx.measureText(l).width));
-        ctx.restore();
-    } else {
-        width = Math.max(0, ...lines.map((l) => l.length)) * size;
-    }
+    ctx.save();
+    ctx.font = `${size}px sans-serif`;
+    const width = Math.max(0, ...lines.map((l) => ctx.measureText(l).width));
+    ctx.restore();
     const height = lines.length * size * 1.25;
     const px = x * pageW;
     const py = y * pageH;
@@ -173,21 +164,12 @@ export function hitText(
     );
 }
 
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-
 export function createEntry<T>(items: T[] = []): Entry<T> {
-    const e = {
-        items,
-        past: [] as T[][],
-        future: [] as T[][],
-    } as unknown as Entry<T>;
-    e.strokes = e.items;
-    e.undone = e.future;
-    return e;
+    return { items, past: [], future: [] };
 }
 
 export function pushHistory<T>(entry: Entry<T>) {
-    entry.past.push(clone(entry.items));
+    entry.past.push([...entry.items]);
     if (entry.past.length > 50) entry.past.shift();
     entry.future.length = 0;
 }
@@ -195,16 +177,16 @@ export function pushHistory<T>(entry: Entry<T>) {
 export function undoEntry<T>(entry: Entry<T>) {
     const prev = entry.past.pop();
     if (!prev) return entry.items;
-    entry.future.push(clone(entry.items));
-    entry.items.splice(0, entry.items.length, ...clone(prev));
+    entry.future.push([...entry.items]);
+    entry.items.splice(0, entry.items.length, ...prev);
     return entry.items;
 }
 
 export function redoEntry<T>(entry: Entry<T>) {
     const next = entry.future.pop();
     if (!next) return entry.items;
-    entry.past.push(clone(entry.items));
-    entry.items.splice(0, entry.items.length, ...clone(next));
+    entry.past.push([...entry.items]);
+    entry.items.splice(0, entry.items.length, ...next);
     return entry.items;
 }
 

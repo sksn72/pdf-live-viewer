@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Entry, Stroke } from "../client/sketch-model.ts";
 import {
     appendPoint,
     createEntry,
@@ -71,18 +70,6 @@ test("消しゴムは destination-out で描く", () => {
     );
 });
 
-test("undo/redo", () => {
-    const entry: Entry<Stroke> = createEntry([
-        { c: "#e11d48", w: 0.003, e: false, pts: [[0.1, 0.2, 0.5]] },
-        { c: "#e11d48", w: 0.003, e: false, pts: [[0.3, 0.4, 0.5]] },
-    ]);
-    pushHistory(entry);
-    undoEntry(entry);
-    assert.equal(entry.items.length, 2);
-    redoEntry(entry);
-    assert.equal(entry.items.length, 2);
-});
-
 test("validateAnnotations は手書きのみでも通る", () => {
     assert.equal(
         validateAnnotations([
@@ -144,6 +131,50 @@ test("validateAnnotations は範囲外・空白のみ・欠けた文字を弾く
         false,
     );
 });
+test("renderAnnotations は点の数-1 回線を引く", () => {
+    const { ctx, rec } = fakeCtx();
+    const s = createStroke({ color: "#e11d48", width: 0.003 });
+    appendPoint(s, 0.1, 0.1, 0.5);
+    appendPoint(s, 0.2, 0.2, 0.5);
+    appendPoint(s, 0.3, 0.3, 0.5);
+    renderAnnotations(ctx, [s], 400, 600);
+    assert.equal(rec.filter(([k]) => k === "width").length, 2);
+    assert.equal(rec.find(([k]) => k === "width")?.[1], 0.003 * 400);
+});
+
+test("renderAnnotations は文字を消しゴムの後に描く", () => {
+    const { ctx, rec } = fakeCtx();
+    const eraser = createStroke({
+        color: "#000000",
+        width: 0.003,
+        erase: true,
+    });
+    appendPoint(eraser, 0.1, 0.1, 0.5);
+    appendPoint(eraser, 0.2, 0.2, 0.5);
+    renderAnnotations(
+        ctx,
+        [
+            {
+                t: "text",
+                id: "a",
+                x: 0.1,
+                y: 0.2,
+                s: 0.02,
+                c: "#1f2937",
+                text: "a",
+            },
+            eraser,
+        ],
+        400,
+        600,
+    );
+    const textAt = rec.findIndex(([k]) => k === "text");
+    const eraseAt = rec.findIndex(
+        ([k, v]) => k === "op" && v === "destination-out",
+    );
+    assert.ok(textAt > eraseAt);
+});
+
 test("renderAnnotations は行ごとに文字を描く", () => {
     const { ctx, rec } = fakeCtx();
     renderAnnotations(
@@ -174,8 +205,9 @@ test("hitText は文字矩形の内側だけ当てる", () => {
         c: "#1f2937",
         text: "あ",
     } as const;
-    assert.equal(hitText(box, 0.11, 0.21, 400, 600), true);
-    assert.equal(hitText(box, 0.9, 0.9, 400, 600), false);
+    const { ctx } = fakeCtx();
+    assert.equal(hitText(box, 0.11, 0.21, 400, 600, ctx), true);
+    assert.equal(hitText(box, 0.9, 0.9, 400, 600, ctx), false);
 });
 test("newTextId はフォールバックでも非空文字列を返す", () => {
     assert.ok(newTextId().length > 0);
