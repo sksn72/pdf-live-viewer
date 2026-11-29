@@ -61,7 +61,7 @@ export function createViewer({
     async function layout(seed?: StrokeMap) {
         if (!doc) return;
         const a = anchor();
-        const strokes = seed ?? sketch.snapshot();
+        const data = seed ?? sketch.snapshot();
         const dpr = window.devicePixelRatio || 1;
         root.textContent = "";
         wrappers.length = 0;
@@ -89,7 +89,7 @@ export function createViewer({
             wrappers.push(wrap);
             sketch.attach(i, wrap, vp.width, vp.height);
         }
-        sketch.setData(strokes);
+        sketch.setData(data);
         restore(a);
         onState();
     }
@@ -122,6 +122,7 @@ export function createViewer({
 
     async function zoom(factor: number) {
         if (!doc) return;
+        sketch.flush();
         scale = Math.min(4, Math.max(0.25, scale * factor));
         await layout();
     }
@@ -163,6 +164,7 @@ export function createViewer({
         open,
         zoom,
         close() {
+            sketch.flush();
             window.clearTimeout(wheelTimer);
             wheelTimer = 0;
             wheelDelta = 0;

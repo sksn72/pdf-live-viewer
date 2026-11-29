@@ -237,6 +237,35 @@ test("スケッチを PUT して GET できる", async () => {
     }
 });
 
+test("スケッチ保存の saveId は SSE でそのまま返る", async () => {
+    const s = await startServer();
+    try {
+        const c = await upload(s.base);
+        const events = await fetch(`${s.base}/api/events`);
+        const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+
+        const put = await fetch(
+            `${s.base}/api/pdfs/${c.id}/versions/1/sketches/1`,
+            {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ strokes: STROKES, saveId: "save-1" }),
+            },
+        );
+        assert.equal(put.status, 204);
+
+        const msg = (await nextEvent(reader)) as {
+            type: string;
+            saveId?: string;
+        };
+        assert.equal(msg.type, "sketch");
+        assert.equal(msg.saveId, "save-1");
+        await reader.cancel();
+    } finally {
+        await s.stop();
+    }
+});
+
 test("不正なスケッチは 400", async () => {
     const s = await startServer();
     try {
