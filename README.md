@@ -43,7 +43,7 @@ test/*.test.ts  node:test（API・DB・スケッチモデル）
 deploy/         手動デプロイ（deploy.sh、systemd unit）
 ```
 
-`client/sketch-model.ts` はブラウザとサーバー（`validateStrokes`）の両方から import する。
+`client/sketch-model.ts` はブラウザとサーバー（`validateAnnotations`）の両方から import する。
 ブラウザ側ソースは `client/` に置き、`public/` には手書きのファイルと生成物だけを置く（`public/*.js` は gitignore）。
 
 ## 開発
@@ -100,7 +100,7 @@ DB は自動では戻さない。migration 後に旧コードで読めない場�
   確定したストロークは保存と同時に他の端末へ反映される（同じ版・同じページを見ている端末のみ。描画中のページは手元を優先）。
 - キーボード: Ctrl/Cmd+Z で戻す、Ctrl/Cmd+Shift+Z または Ctrl+Y でやり直す。B/E でペン／消しゴム、+/- でズーム。Ctrl+ホイール上下でもズームできる。
 - テキスト（Tキー。B/Eと排他）: クリックでテキストボックスを作成。専用の色／サイズ設定（12〜36px）がある。
-  Enter で確定、Esc で取消。空確定・200文字超は削除される。消しゴムは文字を消さない。
+  Enter で確定、Esc で取消。空で確定すると削除される（200文字まで）。消しゴムは文字を消さない。
 - 「スケッチ表示: オン」でスケッチの重ね表示を切り替える。
 - 「前の版から引き継ぐ」で前版のスケッチをページ単位でコピー（対象ページを選ぶ。ページサイズが違うと位置がずれる）。
 - 「スケッチ付きPDF出力」で `<名前>-v<n>-annotated.pdf` をダウンロード。
@@ -127,11 +127,13 @@ DB は自動では戻さない。migration 後に旧コードで読めない場�
 | GET      | `/api/pdfs/:id/versions/:n`               | 版のPDFバイト列（immutable キャッシュ）                                            |
 | DELETE   | `/api/pdfs/:id/versions/:n`               | 版とスケッチを削除。残り1版なら 409、最新版を消すと `currentVersion` が下がる      |
 | GET      | `/api/pdfs/:id/versions/:n/sketches`      | `{ "pages": { "<ページ番号>": strokes } }`                                         |
-| PUT      | `/api/pdfs/:id/versions/:n/sketches/:p`   | `{ "strokes": [...] }` で上書き（204）                                             |
+| PUT      | `/api/pdfs/:id/versions/:n/sketches/:p`   | `{ "strokes": [...], "saveId": "..." }` で上書き（204、saveId は省略可）           |
 | POST     | `/api/pdfs/:id/versions/:n/sketches/copy` | `{ "from": <版>, "pages": [<ページ番号>] }` で前版からコピー                       |
 | POST     | `/api/folders?name=&parent=`              | フォルダ作成（`parent` 省略でルート）                                              |
 | PATCH    | `/api/folders/:id`                        | `{ "name": "..." }` で改名                                                         |
 | DELETE   | `/api/folders/:id`                        | 空のときだけ削除。子フォルダか有効なPDFがあれば 409                                |
+
+`sketch` イベントには、保存したクライアントが自分のエコーを判別するための `saveId` が付く（省略可）。
 
 ## 制限
 
