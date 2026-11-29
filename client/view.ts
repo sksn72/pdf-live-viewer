@@ -1,6 +1,7 @@
 import { exportAnnotated } from "./export.js";
 import { createSketchLayer } from "./sketch.js";
 import type { Annotation } from "./sketch-model.js";
+import { newTextId } from "./sketch-model.js";
 import { matchShortcut } from "./ui.js";
 import { createViewer } from "./viewer.js";
 
@@ -23,6 +24,7 @@ export type SseMessage = {
     version?: number;
     page?: number;
     strokes?: unknown;
+    saveId?: string;
 };
 
 export function createView({ root }: { root: HTMLElement }) {
@@ -36,6 +38,7 @@ export function createView({ root }: { root: HTMLElement }) {
         currentVersion: 0,
     };
 
+    const ownSaves = new Set<string>();
     const sketch = createSketchLayer({ save: saveSketch });
     const viewer = createViewer({
         root: $("viewer"),
@@ -54,15 +57,20 @@ export function createView({ root }: { root: HTMLElement }) {
 
     async function saveSketch(page: number, strokes: Annotation[]) {
         if (!state.id) return;
+        const saveId = newTextId();
+        ownSaves.add(saveId);
         const res = await fetch(
             `/api/pdfs/${state.id}/versions/${state.version}/sketches/${page}`,
             {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ strokes }),
+                body: JSON.stringify({ strokes, saveId }),
             },
         );
-        if (!res.ok) setStatus("スケッチの保存に失敗しました");
+        if (!res.ok) {
+            ownSaves.delete(saveId);
+            setStatus("スケッチの保存に失敗しました");
+        }
     }
 
     function showBanner(text: string, onClick: () => void) {
@@ -109,6 +117,7 @@ export function createView({ root }: { root: HTMLElement }) {
     }
 
     async function open(id: string) {
+        sketch.flush();
         const res = await fetch(`/api/pdfs/${id}`);
         if (!res.ok) {
             location.hash = "#/";
@@ -129,6 +138,7 @@ export function createView({ root }: { root: HTMLElement }) {
     }
 
     function close() {
+        sketch.flush();
         viewer.close();
         state.id = null;
         state.versions = [];
@@ -191,8 +201,12 @@ export function createView({ root }: { root: HTMLElement }) {
     $("eraser").onclick = () => setEraserMode(!sketch.tool.erase);
 
     $("textMode").onclick = () => {
-        if (!sketch.tool.on) setSketchOn(true);
-        setTextMode(sketch.tool.mode !== "text");
+        if (!sketch.tool.on) {
+            setSketchOn(true);
+            setTextMode(true);
+        } else {
+            setTextMode(sketch.tool.mode !== "text");
+        }
     };
 
     $<HTMLInputElement>("textColor").oninput = (e) => {
@@ -274,6 +288,7 @@ export function createView({ root }: { root: HTMLElement }) {
 
     $<HTMLSelectElement>("version").onchange = async (e) => {
         if (!state.id) return;
+        sketch.flush();
         state.version = Number((e.target as HTMLSelectElement).value);
         await viewer.open(state.id, state.version);
         hideBanner();
@@ -284,6 +299,7 @@ export function createView({ root }: { root: HTMLElement }) {
         const file = input.files?.[0];
         input.value = "";
         if (!file || !state.id) return;
+        sketch.flush();
         await upload(file, state.id);
         await onRemoteChange(state.id);
     };
@@ -346,6 +362,7 @@ export function createView({ root }: { root: HTMLElement }) {
         if (!pages.length) return setStatus("前の版にスケッチはありません");
         const picked = await pickPages(pages);
         if (!picked.length) return;
+        sketch.flush();
         await fetch(
             `/api/pdfs/${state.id}/versions/${state.version}/sketches/copy`,
             {
@@ -366,6 +383,7 @@ export function createView({ root }: { root: HTMLElement }) {
             )
         )
             return;
+        sketch.flush();
         const res = await fetch(`/api/pdfs/${state.id}/versions/${target}`, {
             method: "DELETE",
         });
@@ -388,6 +406,7 @@ export function createView({ root }: { root: HTMLElement }) {
                 msg.page === undefined
             )
                 return;
+            if (msg.saveId && ownSaves.delete(msg.saveId)) return;
             if (sketch.busy(msg.page)) return;
             sketch.setPage(
                 msg.page,
@@ -409,12 +428,13 @@ export function createView({ root }: { root: HTMLElement }) {
         const wasLatest = state.version === state.currentVersion;
         state.currentVersion = pdf.currentVersion;
         state.versions = pdf.versions.map((v) => v.version);
-        // 選択中の版が消えていたら最新に寄せる
+        // 選択中の版が消えていたら最新に寄せる（保存先も消えているので入力は破棄）
         if (!state.versions.includes(state.version))
             state.version = pdf.currentVersion;
         renderVersions();
         if (pdf.currentVersion === state.version || !state.id) return;
         if (wasLatest) {
+            sketch.flush();
             state.version = pdf.currentVersion;
             renderVersions();
             await viewer.open(state.id, state.version);
@@ -424,6 +444,7 @@ export function createView({ root }: { root: HTMLElement }) {
                 `新しい版 v${pdf.currentVersion} があります（クリックで表示）`,
                 () => {
                     if (!state.id) return;
+                    sketch.flush();
                     state.version = pdf.currentVersion;
                     renderVersions();
                     void viewer.open(state.id, state.version);

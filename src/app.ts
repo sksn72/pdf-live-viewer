@@ -289,6 +289,10 @@ export function createApp({ dataDir }: { dataDir: string }) {
             const body = await readJson(req);
             if (!validateAnnotations(body.strokes))
                 throw new HttpError(400, "invalid strokes");
+            const saveId =
+                typeof body.saveId === "string" && body.saveId.length <= 64
+                    ? body.saveId
+                    : undefined;
             db.putSketch(
                 database,
                 mSketch[1],
@@ -302,6 +306,7 @@ export function createApp({ dataDir }: { dataDir: string }) {
                 version: Number(mSketch[2]),
                 page: Number(mSketch[3]),
                 strokes: body.strokes,
+                ...(saveId ? { saveId } : {}),
             });
             res.writeHead(204);
             return res.end();

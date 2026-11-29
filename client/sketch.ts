@@ -1,10 +1,4 @@
-import type {
-    Annotation,
-    Entry,
-    Stroke,
-    StrokeMap,
-    TextBox,
-} from "./sketch-model.js";
+import type { Annotation, Entry, Stroke, TextBox } from "./sketch-model.js";
 import {
     appendPoint,
     createEntry,
@@ -127,16 +121,21 @@ export function createSketchLayer({
         wrap.append(canvas);
     }
 
-    function setData(map: StrokeMap | undefined) {
+    function setData(
+        map: Record<string, Annotation[] | Entry<Annotation>> | undefined,
+    ) {
         for (const entry of pages.values()) {
-            const strokes = map?.[entry.page];
+            const data = map?.[entry.page];
+            const next = Array.isArray(data)
+                ? { items: data, past: [], future: [] }
+                : data;
             entry.items.splice(
                 0,
                 entry.items.length,
-                ...(Array.isArray(strokes) ? strokes : []),
+                ...(Array.isArray(next?.items) ? next.items : []),
             );
-            entry.past = [];
-            entry.future = [];
+            entry.past = next?.past ?? [];
+            entry.future = next?.future ?? [];
             paint(entry);
         }
     }
@@ -204,6 +203,10 @@ export function createSketchLayer({
         onChange();
     }
 
+    function flush() {
+        closeTextEditor(true);
+    }
+
     function openTextEditor(entry: PageEntry, target: TextBox, isNew: boolean) {
         if (editing) closeTextEditor(true);
         const textarea = document.createElement("textarea");
@@ -220,6 +223,7 @@ export function createSketchLayer({
         editing = { entry, textarea, target, isNew };
         textarea.addEventListener("keydown", (e) => {
             e.stopPropagation();
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 closeTextEditor(true);
@@ -245,9 +249,16 @@ export function createSketchLayer({
         );
     }
 
-    function snapshot(): StrokeMap {
+    function snapshot(): Record<string, Entry<Annotation>> {
         return Object.fromEntries(
-            [...pages].map(([p, entry]) => [p, entry.items]),
+            [...pages].map(([p, entry]) => [
+                p,
+                {
+                    items: entry.items,
+                    past: entry.past,
+                    future: entry.future,
+                },
+            ]),
         );
     }
 
@@ -362,7 +373,7 @@ export function createSketchLayer({
 
     function setVisible(value: boolean) {
         visible = value;
-        if (!value && editing) closeTextEditor(false);
+        if (!value) flush();
         for (const entry of pages.values()) entry.canvas.hidden = !value;
     }
 
@@ -372,6 +383,7 @@ export function createSketchLayer({
         setData,
         setPage,
         busy,
+        flush,
         snapshot,
         setTool,
         setVisible,
